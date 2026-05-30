@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digital Safety Companion</title>
+  <meta name="description" content="An interactive digital safety tool for people leaving abusive relationships, DV advocates, and anyone wanting better online privacy habits." />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #111; }
+    #root { max-width: 720px; margin: 0 auto; padding: 0 0.5rem 4rem; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+
+const { useState, createContext, useContext, useRef, useEffect } = React;
+
+// ── Theme + Settings context ───────────────────────────────────────────
+const ThemeCtx = createContext({});
+function ThemeProvider({ children }) {
+  const [dark, setDark] = useState(false);
+  const [large, setLarge] = useState(false);
+  const [glossaryHover, setGlossaryHover] = useState(true);
+  const vars = dark ? {
+    "--bg1": "#1a1a18", "--bg2": "#242422", "--bg3": "#2c2c2a",
+    "--tx1": "#f0ede8", "--tx2": "#b4b2a9", "--tx3": "#888780",
+    "--bd3": "rgba(255,255,255,0.10)", "--bd2": "rgba(255,255,255,0.18)", "--bd1": "rgba(255,255,255,0.28)",
+  } : {
+    "--bg1": "#ffffff", "--bg2": "#f5f5f4", "--bg3": "#f0ede8",
+    "--tx1": "#111111", "--tx2": "#555550", "--tx3": "#888780",
+    "--bd3": "rgba(0,0,0,0.12)", "--bd2": "rgba(0,0,0,0.22)", "--bd1": "rgba(0,0,0,0.32)",
+  };
+  // alias for existing component code
+  const aliased = { ...vars,
+    "--color-background-primary": vars["--bg1"], "--color-background-secondary": vars["--bg2"],
+    "--color-background-tertiary": vars["--bg3"], "--color-text-primary": vars["--tx1"],
+    "--color-text-secondary": vars["--tx2"], "--color-text-tertiary": vars["--tx3"],
+    "--color-border-tertiary": vars["--bd3"], "--color-border-secondary": vars["--bd2"],
+    "--color-border-primary": vars["--bd1"],
+  };
+  return (
+    <ThemeCtx.Provider value={{ dark, large, glossaryHover, setDark, setLarge, setGlossaryHover }}>
+      <div style={{ ...aliased, fontSize: large ? 17 : 15, lineHeight: large ? 1.8 : 1.6, minHeight: "100vh", background: vars["--bg1"], color: vars["--tx1"], transition: "background 0.2s, color 0.2s" }}>
+        {children}
+      </div>
+    </ThemeCtx.Provider>
+  );
+}
+
+// ── Glossary data ──────────────────────────────────────────────────────
+const GLOSSARY = {
+  "two-factor authentication": { short: "A second check beyond your password — like a code texted to your phone — so that even if someone knows your password, they still can't get in.", example: "When your bank texts you a 6-digit code after you enter your password, that's 2FA." },
+  "2fa": { short: "Short for two-factor authentication — a second layer of security beyond your password.", example: "Enabling 2FA means a thief with your password still can't access your account without also having your phone." },
+  "stalkerware": { short: "Hidden apps installed on a device to secretly monitor calls, messages, location, and activity without the owner knowing.", example: "Stalkerware might look like a 'system update' app in the app list but is silently sending your location to someone else." },
+  "phishing": { short: "A fake message (email, text, or call) designed to trick you into giving away your password or personal details.", example: "An email saying 'Your Apple ID has been locked — click here to verify' that takes you to a fake Apple website." },
+  "metadata": { short: "Hidden information embedded in a file — like the date, location, and device a photo was taken on.", example: "A photo you share online may contain GPS coordinates showing exactly where you were when you took it." },
+  "exif": { short: "A type of metadata stored in photo files, including GPS location, camera model, and timestamp.", example: "Stripping EXIF data from a photo removes the location information before you share it." },
+  "vpn": { short: "Virtual Private Network — software that routes your internet traffic through a server elsewhere, hiding your real location and making it harder to track your browsing.", example: "Using a VPN on public wifi means the coffee shop can't see which websites you're visiting." },
+  "end-to-end encryption": { short: "A way of protecting messages so that only the sender and receiver can read them — not even the app company.", example: "WhatsApp and Signal use end-to-end encryption, meaning even WhatsApp can't read your messages." },
+  "incognito mode": { short: "A private browsing window that doesn't save your history or cookies on your device — but doesn't hide your activity from your internet provider, employer, or the websites you visit.", example: "Incognito mode stops your browser saving a history on your device, but your ISP can still see the sites you visited." },
+  "browser fingerprinting": { short: "A way websites identify you based on your device's unique combination of settings, fonts, and software — even without cookies.", example: "Even in incognito mode, a website can identify you by your screen size, installed fonts, and browser version combined." },
+  "data broker": { short: "A company that collects and sells personal information about people — including addresses, phone numbers, and family connections.", example: "Sites like Whitepages or Spokeo list your home address and relatives' names, bought from data brokers." },
+  "recovery email": { short: "A backup email address linked to your account, used to regain access if you're locked out or need to reset your password.", example: "If your ex-partner set up your Google account, your recovery email might be theirs — meaning they can reset your password." },
+  "sextortion": { short: "A form of blackmail where someone threatens to share intimate images of you unless you pay money or comply with demands.", example: "A stranger who obtained intimate photos through hacking threatens to send them to your employer unless you pay them." },
+  "hash": { short: "A unique digital fingerprint generated from a file. It represents the file's contents without containing the actual image.", example: "StopNCII creates a hash of your photo — platforms can use it to detect and block the image without anyone viewing it." },
+  "two-step verification": { short: "Another name for two-factor authentication — a second check beyond your password when signing in.", example: "Google may ask you to tap 'Yes' on your phone after you enter your password on a new device." },
+  "family link": { short: "Google's parental control app that lets a manager account supervise a child's Android device, apps, and location.", example: "Whoever set up Family Link is the 'manager' and can see the child's location and approve app downloads." },
+  "play protect": { short: "Google's built-in security scanner for Android that checks apps for known malware and stalkerware.", example: "Play Protect runs automatically, but can also be triggered manually from the Google Play Store app." },
+  "screen time": { short: "Apple's parental control feature that limits app usage and sets a passcode to prevent changes on an iPhone or iPad.", example: "If someone else set the Screen Time passcode on your device, you won't be able to change restrictions without knowing it." },
+  "icloud": { short: "Apple's cloud storage service that syncs photos, messages, contacts, and files across all devices signed into the same Apple ID.", example: "If two phones share an Apple ID, photos taken on one appear automatically in iCloud on the other." },
+  "family sharing": { short: "A feature on Apple and Google that links accounts together so members can share purchases, subscriptions, storage, and location.", example: "If you're on someone's Apple Family plan, they may be able to see your location through the Find My app." },
+  "oauth": { short: "A sign-in method that lets you log into one app using your Google, Apple, or Facebook account instead of creating a new password.", example: "'Sign in with Google' uses OAuth — and grants that app access to parts of your Google account." },
+  "ncii": { short: "Non-Consensual Intimate Images — intimate or sexual images shared without the subject's permission.", example: "Sharing someone's private photos without their consent is NCII abuse, which is illegal in most jurisdictions." },
+};
+
+// ── Glossary tooltip ───────────────────────────────────────────────────
+function GlossaryTerm({ term, children }) {
+  const { glossaryHover } = useContext(ThemeCtx);
+  const [show, setShow] = useState(false);
+  const ref = useRef(null);
+  const key = term.toLowerCase();
+  const entry = GLOSSARY[key];
+  if (!entry || !glossaryHover) return <>{children}</>;
+  return (
+    <span style={{ position: "relative", display: "inline" }} ref={ref}>
+      <span onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)} onFocus={() => setShow(true)} onBlur={() => setShow(false)} tabIndex={0} style={{ borderBottom: "1.5px dotted #1D9E75", cursor: "help", color: "inherit" }}>{children}</span>
+      {show && (
+        <span style={{ position: "absolute", bottom: "calc(100% + 6px)", left: "50%", transform: "translateX(-50%)", width: 240, background: "#1a2e26", color: "#e0f5ed", fontSize: 12, padding: "10px 12px", borderRadius: 8, zIndex: 999, boxShadow: "0 4px 16px rgba(0,0,0,0.25)", lineHeight: 1.5, pointerEvents: "none" }}>
+          <strong style={{ display: "block", marginBottom: 4, color: "#6ee7b7" }}>{term}</strong>
+          {entry.short}
+          {entry.example && <span style={{ display: "block", marginTop: 6, opacity: 0.75, fontStyle: "italic" }}>e.g. {entry.example}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ── Collapsible detail block ───────────────────────────────────────────
+function Collapsible({ label, icon = "ti-info-circle", bg = "#FAEEDA", textColor = "#633806", border = "#BA7517", children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ marginTop: 8, borderRadius: 6, border: `0.5px solid ${border}`, overflow: "hidden" }}>
+      <button onClick={() => setOpen(o => !o)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", background: bg, border: "none", cursor: "pointer", textAlign: "left" }}>
+        <i className={`ti ${icon}`} style={{ fontSize: 14, color: textColor, flexShrink: 0 }} />
+        <span style={{ fontSize: 12, fontWeight: 500, color: textColor, flex: 1 }}>{label}</span>
+        <i className={`ti ${open ? "ti-chevron-up" : "ti-chevron-down"}`} style={{ fontSize: 13, color: textColor, opacity: 0.7 }} />
+      </button>
+      {open && <div style={{ padding: "8px 12px", background: bg, fontSize: 13, color: textColor, borderTop: `0.5px solid ${border}`, lineHeight: 1.6 }}>{children}</div>}
+    </div>
+  );
+}
+
+// ── Shared UI ──────────────────────────────────────────────────────────
+const COLORS = {
+  teal: { bg: "#E1F5EE", text: "#0F6E56", border: "#1D9E75" },
+  purple: { bg: "#EEEDFE", text: "#3C3489", border: "#7F77DD" },
+  amber: { bg: "#FAEEDA", text: "#633806", border: "#BA7517" },
+  coral: { bg: "#FAECE7", text: "#712B13", border: "#D85A30" },
+  blue: { bg: "#E6F1FB", text: "#0C447C", border: "#378ADD" },
+  gray: { bg: "#F1EFE8", text: "#2C2C2A", border: "#888780" },
+  green: { bg: "#EAF3DE", text: "#3B6D11", border: "#639922" },
+  pink: { bg: "#FBEAF0", text: "#72243E", border: "#D4537E" },
+};
+
+const Tag = ({ free, price }) => (
+  <span style={{ fontSize: 11, fontWeight: 500, padding: "2px 8px", borderRadius: 6, marginLeft: 8, background: free ? "#E1F5EE" : "#FAEEDA", color: free ? "#0F6E56" : "#633806" }}>
+    {free ? "Free / open source" : price || "Paid"}
+  </span>
+);
+
+const CommercialDisclaimer = () => (
+  <div style={{ background: "var(--color-background-secondary)", border: "0.5px solid var(--color-border-tertiary)", borderRadius: 8, padding: "8px 12px", marginBottom: 12, fontSize: 12, color: "var(--color-text-secondary)", display: "flex", gap: 8, alignItems: "flex-start" }}>
+    <i className="ti ti-info-circle" style={{ fontSize: 14, flexShrink: 0, marginTop: 1 }} />
+    <span>Commercial products are a starting point only — not referrals or endorsements. Do your own research before choosing a paid service.</span>
+  </div>
+);
+
+const ExtLink = ({ href, label }) => href ? (
+  <a href={href} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "#185FA5", display: "inline-flex", alignItems: "center", gap: 3, marginTop: 6 }}>
+    {label || "Open"} <i className="ti ti-external-link" style={{ fontSize: 12 }} />
+  </a>
+) : null;
+
+const JurisdictionBadge = ({ country }) => {
+  const s = { US: { bg: "#E6F1FB", color: "#0C447C" }, AU: { bg: "#EAF3DE", color: "#3B6D11" }, Global: { bg: "#F1EFE8", color: "#444441" } }[country] || { bg: "#F1EFE8", color: "#444441" };
+  return <span style={{ fontSize: 11, fontWeight: 500, padding: "2px 8px", borderRadius: 6, marginLeft: 6, background: s.bg, color: s.color }}>{country}</span>;
+};
+
+function DeviceTabs({ tab, setTab }) {
+  const s = a => ({ padding: "6px 16px", borderRadius: 20, border: "none", background: a ? "#1D9E75" : "transparent", color: a ? "#fff" : "var(--color-text-secondary)", cursor: "pointer", fontSize: 13, fontWeight: 500 });
+  return (
+    <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+      <button style={s(tab === "android")} onClick={() => setTab("android")}>Android</button>
+      <button style={s(tab === "iphone")} onClick={() => setTab("iphone")}>iPhone</button>
+    </div>
+  );
+}
+
+function SectionNav({ currentId, onBack, onSelect }) {
+  const idx = wizardOrder.indexOf(currentId);
+  const prev = idx > 0 ? wizardOrder[idx - 1] : null;
+  const next = idx < wizardOrder.length - 1 ? wizardOrder[idx + 1] : null;
+  const prevSec = prev ? sections.find(s => s.id === prev) : null;
+  const nextSec = next ? sections.find(s => s.id === next) : null;
+  const base = { padding: "7px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", cursor: "pointer", fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "var(--color-text-primary)" };
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 32, paddingTop: 14, borderTop: "0.5px solid var(--color-border-tertiary)", gap: 8 }}>
+      <button style={base} onClick={() => prevSec ? onSelect(prev) : onBack()}>
+        <i className="ti ti-arrow-left" style={{ fontSize: 15 }} />
+        <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{prevSec ? prevSec.label : "Dashboard"}</span>
+      </button>
+      <button style={{ ...base, background: "none", border: "none", color: "var(--color-text-secondary)", fontSize: 12 }} onClick={onBack}>
+        <i className="ti ti-layout-dashboard" style={{ fontSize: 14 }} /> All
+      </button>
+      {nextSec ? (
+        <button style={{ ...base, background: "#1D9E75", border: "none", color: "#fff" }} onClick={() => onSelect(next)}>
+          <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nextSec.label}</span>
+          <i className="ti ti-arrow-right" style={{ fontSize: 15 }} />
+        </button>
+      ) : <div style={{ width: 80 }} />}
+    </div>
+  );
+}
+
+// ── Section components ─────────────────────────────────────────────────
+
+function ItemBlock({ item, deviceTab, riskMap }) {
+  const risk = riskMap?.[deviceTab]?.[item.name];
+  return (
+    <div style={{ marginBottom: 12, padding: "12px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+      <div style={{ fontWeight: 500, fontSize: 14 }}>{item.name}<Tag free={item.free} price={item.price} /></div>
+      {risk?.risk && (
+        <Collapsible label="Why this matters" icon="ti-info-circle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+          {risk.risk}
+        </Collapsible>
+      )}
+      <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+        {item.steps.map((s, j) => <li key={j} style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 4 }}>{s}</li>)}
+      </ul>
+      {item.drawbacks && (
+        <Collapsible label="Note" icon="ti-alert-triangle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+          {item.drawbacks}
+        </Collapsible>
+      )}
+      <ExtLink href={item.link} label="Open settings" />
+    </div>
+  );
+}
+
+function SectionWithDeviceTabs({ data, riskMap }) {
+  const [tab, setTab] = useState("android");
+  const items = tab === "android" ? data.android : data.iphone;
+  return (
+    <div>
+      {data.intro && <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 16 }}>{data.intro}</p>}
+      <DeviceTabs tab={tab} setTab={setTab} />
+      {items.map((item, i) => <ItemBlock key={i} item={item} deviceTab={tab} riskMap={riskMap} />)}
+      {data.commercial && (
+        <div style={{ marginTop: 20 }}>
+          <div style={{ fontSize: 12, fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Commercial options</div>
+          <CommercialDisclaimer />
+          {data.commercial.map((c, i) => (
+            <div key={i} style={{ marginBottom: 8, padding: "10px 14px", background: "var(--color-background-primary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+              <div style={{ fontWeight: 500, fontSize: 14 }}>{c.name}<Tag free={false} price={c.price} /></div>
+              <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginTop: 4 }}>{c.desc}</div>
+              <ExtLink href={c.link} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionSnapshot({ data }) {
+  const [answers, setAnswers] = useState({});
+  const anyYes = Object.values(answers).some(v => v === "Yes");
+  return (
+    <div>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 16 }}>{data.intro}</p>
+      {data.questions.map((q) => (
+        <div key={q.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", marginBottom: 8, background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <span style={{ fontSize: 14, flex: 1, paddingRight: 12 }}>{q.text}</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            {["Yes", "No"].map(opt => (
+              <button key={opt} onClick={() => setAnswers(p => ({ ...p, [q.id]: opt }))} style={{ padding: "4px 14px", borderRadius: 16, fontSize: 13, cursor: "pointer", fontWeight: 500, border: "0.5px solid var(--color-border-secondary)", background: answers[q.id] === opt ? (opt === "Yes" ? "#1D9E75" : "#888780") : "var(--color-background-primary)", color: answers[q.id] === opt ? "#fff" : "var(--color-text-secondary)" }}>{opt}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {anyYes && (
+        <div style={{ marginTop: 16, padding: "12px 14px", background: "#E1F5EE", borderRadius: 10, border: "0.5px solid #1D9E75" }}>
+          <div style={{ fontWeight: 500, color: "#0F6E56", marginBottom: 6 }}>Most relevant sections for you:</div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#085041" }}>
+            {answers.q1 === "Yes" && <li>Shared accounts</li>}
+            {answers.q2 === "Yes" && <li>Device check</li>}
+            {answers.q3 === "Yes" && <li>Protecting minors</li>}
+            {answers.q4 === "Yes" && <li>Device check → Android tab</li>}
+            {answers.q5 === "Yes" && <li>Safe separation — phone plan step</li>}
+            {answers.q6 === "Yes" && <li>Supporting older adults</li>}
+            {answers.q7 === "Yes" && <li>Image-based abuse</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionSeparation({ data }) {
+  const [checked, setChecked] = useState({});
+  const toggle = id => setChecked(p => ({ ...p, [id]: !p[id] }));
+  return (
+    <div>
+      <div style={{ background: "#FAEEDA", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 13, color: "#633806", borderLeft: "3px solid #BA7517" }}>
+        <strong>Before you start:</strong> {data.warning}
+      </div>
+      {data.phases.map((phase, i) => (
+        <div key={i} style={{ marginBottom: 20 }}>
+          <div style={{ fontWeight: 500, fontSize: 15, marginBottom: 8 }}>{phase.phase}</div>
+          {phase.items.map((item, j) => {
+            const id = `${i}-${j}`;
+            return (
+              <div key={j} onClick={() => toggle(id)} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 12px", marginBottom: 6, borderRadius: 8, cursor: "pointer", background: checked[id] ? "#E1F5EE" : "var(--color-background-secondary)", border: "0.5px solid var(--color-border-tertiary)" }}>
+                <i className={checked[id] ? "ti ti-circle-check" : "ti ti-circle"} style={{ fontSize: 18, color: checked[id] ? "#1D9E75" : "var(--color-text-secondary)", marginTop: 1 }} />
+                <span style={{ fontSize: 13, color: checked[id] ? "#0F6E56" : "var(--color-text-primary)", textDecoration: checked[id] ? "line-through" : "none", lineHeight: 1.5 }}>{item}</span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      <div style={{ marginTop: 20, padding: "12px 14px", background: "#EEEDFE", borderRadius: 10 }}>
+        <div style={{ fontWeight: 500, fontSize: 14, color: "#3C3489", marginBottom: 8 }}>Specialist support</div>
+        {data.resources.map((r, i) => (
+          <a key={i} href={r.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", fontSize: 13, color: "#534AB7", marginBottom: 4 }}>{r.name} <i className="ti ti-external-link" style={{ fontSize: 12 }} /></a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SectionMinors({ data }) {
+  const [tab, setTab] = useState("devices");
+  const active = data.tabs.find(t => t.id === tab);
+  const s = t => ({ padding: "6px 16px", borderRadius: 20, border: "none", background: t === tab ? "#7F77DD" : "transparent", color: t === tab ? "#fff" : "var(--color-text-secondary)", cursor: "pointer", fontSize: 13, fontWeight: 500 });
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        {data.tabs.map(t => <button key={t.id} style={s(t.id)} onClick={() => setTab(t.id)}>{t.label}</button>)}
+      </div>
+      {active.items.map((item, i) => (
+        <div key={i} style={{ marginBottom: 12, padding: "12px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <div style={{ fontWeight: 500, fontSize: 14 }}>{item.name}{item.free !== undefined && <Tag free={item.free} price={item.price} />}</div>
+          {item.note && (
+            <Collapsible label="Note" icon="ti-info-circle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+              {item.note}
+            </Collapsible>
+          )}
+          {item.action && <div style={{ marginTop: 8, fontSize: 13, color: "#0F6E56", background: "#E1F5EE", padding: "6px 10px", borderRadius: 6 }}><strong>Action:</strong> {item.action}</div>}
+          <ExtLink href={item.link} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionGoogle({ data }) {
+  const [openGroup, setOpenGroup] = useState("location");
+  const rs = { high: { bg: "#FAECE7", text: "#712B13", border: "#D85A30" }, medium: { bg: "#FAEEDA", text: "#633806", border: "#BA7517" }, low: { bg: "#E1F5EE", text: "#0F6E56", border: "#1D9E75" } };
+  return (
+    <div>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 16, lineHeight: 1.6 }}>{data.intro}</p>
+      {data.groups.map(group => {
+        const isOpen = openGroup === group.id;
+        const c = COLORS[group.color] || COLORS.teal;
+        const r = rs[group.riskLevel];
+        return (
+          <div key={group.id} style={{ marginBottom: 10, borderRadius: 10, border: `0.5px solid ${isOpen ? c.border : "var(--color-border-tertiary)"}`, overflow: "hidden" }}>
+            <div onClick={() => setOpenGroup(isOpen ? null : group.id)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", cursor: "pointer", background: isOpen ? c.bg : "var(--color-background-secondary)" }}>
+              <i className={`ti ${group.icon}`} style={{ fontSize: 18, color: c.text }} />
+              <span style={{ fontWeight: 500, fontSize: 14, flex: 1, color: isOpen ? c.text : "var(--color-text-primary)" }}>{group.label}</span>
+              <i className={`ti ${isOpen ? "ti-chevron-up" : "ti-chevron-down"}`} style={{ fontSize: 16, color: "var(--color-text-tertiary)" }} />
+            </div>
+            {isOpen && (
+              <div style={{ padding: "0 14px 14px" }}>
+                <Collapsible label="Why this matters" icon="ti-info-circle" bg={r.bg} textColor={r.text} border={r.border}>
+                  {group.whyItMatters}
+                </Collapsible>
+                <div style={{ height: 10 }} />
+                {group.items.map((item, i) => (
+                  <div key={i} style={{ marginBottom: 10, padding: "10px 12px", background: "var(--color-background-secondary)", borderRadius: 8, border: "0.5px solid var(--color-border-tertiary)" }}>
+                    <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 6 }}>{item.name}</div>
+                    <ol style={{ margin: 0, paddingLeft: 18 }}>
+                      {item.steps.map((s, j) => <li key={j} style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 4, lineHeight: 1.5 }}>{s}</li>)}
+                    </ol>
+                    {item.note && (
+                      <Collapsible label="Note" icon="ti-alert-triangle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+                        {item.note}
+                      </Collapsible>
+                    )}
+                    <ExtLink href={item.link} label="Open in Google account" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SectionElderly({ data }) {
+  const [tab, setTab] = useState("awareness");
+  const active = data.tabs.find(t => t.id === tab);
+  const s = t => ({ padding: "6px 16px", borderRadius: 20, border: "none", background: t === tab ? "#639922" : "transparent", color: t === tab ? "#fff" : "var(--color-text-secondary)", cursor: "pointer", fontSize: 13, fontWeight: 500 });
+  return (
+    <div>
+      <div style={{ background: "#EAF3DE", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 13, color: "#3B6D11", borderLeft: "3px solid #639922" }}>{data.intro}</div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        {data.tabs.map(t => <button key={t.id} style={s(t.id)} onClick={() => setTab(t.id)}>{t.label}</button>)}
+      </div>
+      {active.items.map((item, i) => (
+        <div key={i} style={{ marginBottom: 12, padding: "12px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 4 }}>{item.name}{item.free !== undefined && <Tag free={item.free} price={item.price} />}</div>
+          {item.why && (
+            <Collapsible label="Why this matters" icon="ti-info-circle" bg={item.riskLevel === "high" ? "#FAECE7" : "#FAEEDA"} textColor={item.riskLevel === "high" ? "#712B13" : "#633806"} border={item.riskLevel === "high" ? "#D85A30" : "#BA7517"}>
+              {item.why}
+            </Collapsible>
+          )}
+          {item.desc && <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginTop: 6, lineHeight: 1.6 }}>{item.desc}</div>}
+          {item.steps && <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>{item.steps.map((s, j) => <li key={j} style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 4 }}>{s}</li>)}</ul>}
+          {item.action && <div style={{ marginTop: 8, fontSize: 13, color: "#3B6D11", background: "#EAF3DE", padding: "6px 10px", borderRadius: 6 }}><strong>Action:</strong> {item.action}</div>}
+          <ExtLink href={item.link} />
+        </div>
+      ))}
+      {active.resources && (
+        <div style={{ marginTop: 16, padding: "12px 14px", background: "#EAF3DE", borderRadius: 10 }}>
+          <div style={{ fontWeight: 500, color: "#3B6D11", marginBottom: 8, fontSize: 14 }}>Specialist resources</div>
+          {active.resources.map((r, i) => (
+            <a key={i} href={r.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", fontSize: 13, color: "#3B6D11", marginBottom: 4 }}>{r.name} <i className="ti ti-external-link" style={{ fontSize: 12 }} /></a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionImageBased({ data }) {
+  const [tab, setTab] = useState("immediate");
+  const active = data.tabs.find(t => t.id === tab);
+  const s = t => ({ padding: "6px 16px", borderRadius: 20, border: "none", background: t === tab ? "#D4537E" : "transparent", color: t === tab ? "#fff" : "var(--color-text-secondary)", cursor: "pointer", fontSize: 13, fontWeight: 500 });
+  return (
+    <div>
+      <div style={{ background: "#FBEAF0", borderRadius: 8, padding: "10px 14px", marginBottom: 16, fontSize: 13, color: "#72243E", borderLeft: "3px solid #D4537E", lineHeight: 1.6 }}>{data.intro}</div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        {data.tabs.map(t => <button key={t.id} style={s(t.id)} onClick={() => setTab(t.id)}>{t.label}</button>)}
+      </div>
+      {active.items.map((item, i) => (
+        <div key={i} style={{ marginBottom: 12, padding: "12px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginBottom: 4 }}>
+            <span style={{ fontWeight: 500, fontSize: 14 }}>{item.name}</span>
+            {item.jurisdiction?.map(j => <JurisdictionBadge key={j} country={j} />)}
+          </div>
+          {item.desc && <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginTop: 4, lineHeight: 1.6 }}>{item.desc}</div>}
+          {item.steps && <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>{item.steps.map((s, j) => <li key={j} style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 4, lineHeight: 1.5 }}>{s}</li>)}</ul>}
+          {item.note && (
+            <Collapsible label="Note" icon="ti-alert-triangle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+              {item.note}
+            </Collapsible>
+          )}
+          {item.platformLinks && (
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginBottom: 4, fontWeight: 500 }}>Report directly:</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {item.platformLinks.map((pl, j) => (
+                  <a key={j} href={pl.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, padding: "3px 10px", borderRadius: 12, background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-secondary)", color: "#185FA5", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    {pl.name} <i className="ti ti-external-link" style={{ fontSize: 11 }} />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+          <ExtLink href={item.link} label={item.linkLabel || "Visit resource"} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionHygiene({ data }) {
+  return (
+    <div>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 16 }}>{data.intro}</p>
+      {data.categories.map((cat, ci) => (
+        <div key={ci} style={{ marginBottom: 24 }}>
+          <div style={{ fontWeight: 500, fontSize: 15, marginBottom: 10 }}>{cat.name}</div>
+          {cat.disclaimer && <CommercialDisclaimer />}
+          {cat.note && (
+            <div style={{ marginBottom: 10, padding: "10px 12px", background: "#FAEEDA", borderRadius: 8, borderLeft: "3px solid #BA7517", fontSize: 13, color: "#633806" }}>
+              {cat.note}
+            </div>
+          )}
+          {cat.workerNote && (
+            <Collapsible label="Note for frontline workers" icon="ti-building-community" bg="#EEEDFE" textColor="#3C3489" border="#7F77DD">
+              {cat.workerNote}
+            </Collapsible>
+          )}
+          {cat.items.map((item, ii) => (
+            <div key={ii} style={{ marginBottom: 8, padding: "10px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)", marginTop: 8 }}>
+              <div style={{ fontWeight: 500, fontSize: 14 }}>{item.name}<Tag free={item.free} price={item.price} /></div>
+              <div style={{ fontSize: 13, color: "var(--color-text-secondary)", marginTop: 4 }}>{item.desc}</div>
+              {item.note && (
+                <Collapsible label="Note" icon="ti-info-circle" bg="#FAEEDA" textColor="#633806" border="#BA7517">
+                  {item.note}
+                </Collapsible>
+              )}
+              <ExtLink href={item.link} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionGlossary() {
+  const [search, setSearch] = useState("");
+  const entries = Object.entries(GLOSSARY).filter(([k]) =>
+    k.toLowerCase().includes(search.toLowerCase())
+  ).sort((a, b) => a[0].localeCompare(b[0]));
+  return (
+    <div>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 16, lineHeight: 1.6 }}>
+        Plain-English explanations for technical terms used throughout this guide. Hover over any <span style={{ borderBottom: "1.5px dotted #1D9E75", cursor: "help" }}>underlined term</span> in the app to see its definition inline.
+      </p>
+      <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search terms…" style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", color: "var(--color-text-primary)", fontSize: 14, marginBottom: 16, outline: "none" }} />
+      {entries.map(([key, entry]) => (
+        <div key={key} style={{ marginBottom: 10, padding: "12px 14px", background: "var(--color-background-secondary)", borderRadius: 10, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <div style={{ fontWeight: 500, fontSize: 14, textTransform: "capitalize", marginBottom: 4, color: "#0F6E56" }}>{key}</div>
+          <div style={{ fontSize: 13, color: "var(--color-text-primary)", lineHeight: 1.6 }}>{entry.short}</div>
+          {entry.example && (
+            <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 6, fontStyle: "italic", lineHeight: 1.5 }}>
+              <strong style={{ fontStyle: "normal" }}>Example: </strong>{entry.example}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionPlan({ onNavigate }) {
+  const weekPlan = [
+    { week: "Week 1", theme: "Get oriented", color: "teal", icon: "ti-compass", focus: "Understand your current situation before making any changes. Observation only — no action required.", tasks: [
+      { label: "Complete the digital snapshot", section: "snapshot", time: "15 min" },
+      { label: "Check which devices are signed into your Google account", section: "google", time: "10 min" },
+      { label: "Check which devices are signed into your Apple ID (iPhone)", section: "shared", time: "10 min" },
+      { label: "Note down any shared accounts or family plans you're part of", section: "shared", time: "10 min" },
+    ]},
+    { week: "Week 2", theme: "Secure your accounts", color: "blue", icon: "ti-shield-lock", focus: "Take action on the most important access points. Start with email — it's the key to everything else.", tasks: [
+      { label: "Update your primary email password and recovery details", section: "separation", time: "15 min" },
+      { label: "Enable 2-Step Verification on your Google account", section: "google", time: "10 min" },
+      { label: "Run Google's Security Checkup", section: "google", time: "10 min" },
+      { label: "Check Have I Been Pwned for compromised passwords", section: "hygiene", time: "5 min" },
+      { label: "Review location history and activity settings", section: "google", time: "15 min" },
+    ]},
+    { week: "Week 3", theme: "Devices & shared access", color: "purple", icon: "ti-device-mobile", focus: "Review what's on your device and who still has digital access to your life.", tasks: [
+      { label: "Run a device check — review app permissions", section: "device", time: "15 min" },
+      { label: "Review location sharing (Find My / Google Family)", section: "shared", time: "10 min" },
+      { label: "Check your personal forensics and data portability", section: "forensics", time: "20 min" },
+      { label: "If you have children: review Family Link or Screen Time settings", section: "minors", time: "15 min" },
+    ]},
+    { week: "Week 4", theme: "Build lasting habits", color: "green", icon: "ti-leaf", focus: "Finish any remaining separation steps and put long-term practices in place.", tasks: [
+      { label: "Complete any remaining separation checklist items", section: "separation", time: "30 min" },
+      { label: "Set up a password manager", section: "hygiene", time: "20 min" },
+      { label: "Set activity auto-delete on your Google account", section: "google", time: "5 min" },
+      { label: "Review ongoing hygiene recommendations", section: "hygiene", time: "15 min" },
+    ]},
+  ];
+  const [expanded, setExpanded] = useState(null);
+  const [checked, setChecked] = useState({});
+  const toggle = id => setChecked(p => ({ ...p, [id]: !p[id] }));
+  return (
+    <div>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 8, lineHeight: 1.6 }}>Four focused weeks — less than an hour each. If your situation is urgent, go straight to <strong>Safe separation</strong> and <strong>Device check</strong> first.</p>
+      <div style={{ height: 12 }} />
+      {weekPlan.map((week, wi) => {
+        const isOpen = expanded === wi;
+        const c = COLORS[week.color];
+        const doneCount = week.tasks.filter((_, ti) => checked[`${wi}-${ti}`]).length;
+        return (
+          <div key={wi} style={{ marginBottom: 10, borderRadius: 12, border: `0.5px solid ${isOpen ? c.border : "var(--color-border-tertiary)"}`, overflow: "hidden" }}>
+            <div onClick={() => setExpanded(isOpen ? null : wi)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", cursor: "pointer", background: isOpen ? c.bg : "var(--color-background-secondary)" }}>
+              <div style={{ width: 34, height: 34, borderRadius: 8, background: isOpen ? "rgba(255,255,255,0.6)" : c.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <i className={`ti ${week.icon}`} style={{ fontSize: 17, color: c.text }} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 500, fontSize: 14, color: isOpen ? c.text : "var(--color-text-primary)" }}>{week.week} — {week.theme}</div>
+                <div style={{ fontSize: 12, color: isOpen ? c.text : "var(--color-text-secondary)", marginTop: 2, opacity: 0.85 }}>{doneCount}/{week.tasks.length} tasks done</div>
+              </div>
+              <i className={`ti ${isOpen ? "ti-chevron-up" : "ti-chevron-down"}`} style={{ fontSize: 16, color: "var(--color-text-tertiary)" }} />
+            </div>
+            {isOpen && (
+              <div style={{ padding: "0 14px 14px" }}>
+                <p style={{ fontSize: 13, color: "var(--color-text-secondary)", margin: "10px 0 12px", lineHeight: 1.6, fontStyle: "italic" }}>{week.focus}</p>
+                {week.tasks.map((task, ti) => {
+                  const id = `${wi}-${ti}`;
+                  return (
+                    <div key={ti} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 5, borderRadius: 8, background: checked[id] ? "#E1F5EE" : "var(--color-background-secondary)", border: "0.5px solid var(--color-border-tertiary)", cursor: "pointer" }} onClick={() => toggle(id)}>
+                      <i className={checked[id] ? "ti ti-circle-check" : "ti ti-circle"} style={{ fontSize: 17, color: checked[id] ? "#1D9E75" : "var(--color-text-secondary)", flexShrink: 0 }} />
+                      <span style={{ fontSize: 13, flex: 1, color: checked[id] ? "#0F6E56" : "var(--color-text-primary)", textDecoration: checked[id] ? "line-through" : "none", lineHeight: 1.4 }}>{task.label}</span>
+                      <span style={{ fontSize: 11, color: "var(--color-text-tertiary)", flexShrink: 0 }}>{task.time}</span>
+                      <button onClick={e => { e.stopPropagation(); onNavigate(task.section); }} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 6, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", cursor: "pointer", color: "#185FA5", flexShrink: 0 }}>Go <i className="ti ti-arrow-right" style={{ fontSize: 11 }} /></button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Settings panel ─────────────────────────────────────────────────────
+function SettingsPanel({ onClose }) {
+  const { dark, large, glossaryHover, setDark, setLarge, setGlossaryHover } = useContext(ThemeCtx);
+  const row = (label, desc, checked, onChange) => (
+    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, padding: "12px 0", borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+      <div>
+        <div style={{ fontWeight: 500, fontSize: 14 }}>{label}</div>
+        <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 2 }}>{desc}</div>
+      </div>
+      <button onClick={onChange} style={{ flexShrink: 0, width: 44, height: 24, borderRadius: 12, border: "none", cursor: "pointer", background: checked ? "#1D9E75" : "var(--color-border-secondary)", position: "relative", transition: "background 0.2s" }}>
+        <span style={{ position: "absolute", top: 2, left: checked ? 22 : 2, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" }} />
+      </button>
+    </div>
+  );
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "flex-end", justifyContent: "center", background: "rgba(0,0,0,0.4)" }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 500, background: "var(--color-background-primary)", borderRadius: "16px 16px 0 0", padding: "20px 20px 32px", boxShadow: "0 -4px 24px rgba(0,0,0,0.15)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+          <span style={{ fontWeight: 500, fontSize: 16 }}>Settings</span>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", fontSize: 20 }}><i className="ti ti-x" /></button>
+        </div>
+        {row("Dark mode", "Easier on the eyes in low light.", dark, () => setDark(d => !d))}
+        {row("Large text", "Increases font and line spacing throughout.", large, () => setLarge(l => !l))}
+        {row("Glossary tooltips", "Hover over underlined terms to see plain-English definitions.", glossaryHover, () => setGlossaryHover(g => !g))}
+      </div>
+    </div>
+  );
+}
+
+// ── Sections list + wizard order ───────────────────────────────────────
+const sections = [
+  { id: "plan", icon: "ti-calendar-week", label: "Week-by-week plan", color: "teal", desc: "A gentle, structured approach across 4 weeks" },
+  { id: "snapshot", icon: "ti-shield-check", label: "My digital snapshot", color: "teal", desc: "A quick overview of where you stand" },
+  { id: "shared", icon: "ti-users", label: "Shared accounts", color: "purple", desc: "Google, Apple, location sharing & family plans" },
+  { id: "device", icon: "ti-device-mobile", label: "Device check", color: "blue", desc: "Spot unfamiliar apps or access on your phone" },
+  { id: "forensics", icon: "ti-fingerprint", label: "Personal forensics", color: "amber", desc: "Review your digital footprint and history" },
+  { id: "google", icon: "ti-brand-google", label: "Google account", color: "blue", desc: "Location tracking, activity controls & account security" },
+  { id: "separation", icon: "ti-lock-open", label: "Safe separation", color: "coral", desc: "Step-by-step offboarding from shared digital life" },
+  { id: "minors", icon: "ti-heart", label: "Protecting minors", color: "purple", desc: "Kids' devices, custody safety & co-parenting" },
+  { id: "elderly", icon: "ti-heart-handshake", label: "Older adults", color: "green", desc: "Digital safety for elderly family members and clients" },
+  { id: "imagebased", icon: "ti-camera-off", label: "Image-based abuse", color: "pink", desc: "Resources for non-consensual intimate image sharing" },
+  { id: "hygiene", icon: "ti-leaf", label: "Ongoing hygiene", color: "teal", desc: "Build better habits for the long term" },
+  { id: "glossary", icon: "ti-book", label: "Glossary", color: "gray", desc: "Plain-English definitions for technical terms" },
+];
+
+const wizardOrder = sections.map(s => s.id);
+
+// ── Content data ───────────────────────────────────────────────────────
+const riskMap = {
+  shared: {
+    android: {
+      "Google Account — review active sessions": { risk: "If someone else is signed into your Google account on their device, they can read your emails, see your Google Drive files, and view your search and location history.", riskLevel: "high" },
+      "Google Family Sharing": { risk: "The family manager on a Google Family plan can see the real-time location of anyone in the group who has location sharing enabled.", riskLevel: "medium" },
+    },
+    iphone: {
+      "Apple ID — review shared devices": { risk: "Any device signed into your Apple ID can receive your iMessages, iCloud photos, and FaceTime calls.", riskLevel: "high" },
+      "Find My — location sharing": { risk: "If you've enabled location sharing with someone in Find My, they can see your real-time location at any time.", riskLevel: "high" },
+      "Apple Family Sharing": { risk: "The family organiser may have access to your purchase history and could have monitoring active on your device.", riskLevel: "medium" },
+    },
+  },
+  device: {
+    android: { "Review app permissions": { risk: "Apps granted 'Always on' access to your location, microphone, or camera can collect that data continuously in the background.", riskLevel: "medium" } },
+    iphone: { "Review location permissions": { risk: "Apps set to 'Always' location access run in the background. Most legitimate apps don't need this.", riskLevel: "low" } },
+  },
+  forensics: {
+    android: {
+      "Google Location History": { risk: "Google Location History stores a detailed timeline of everywhere you've been. If someone has access to your Google account, they can view this history.", riskLevel: "medium" },
+      "Google My Activity": { risk: "Google My Activity logs your searches, YouTube views, and app usage. On a shared account, this is visible to anyone signed in.", riskLevel: "medium" },
+      "Photo metadata (EXIF)": { risk: "Photos taken on your phone embed precise GPS coordinates by default. Recipients can extract location data with free tools.", riskLevel: "medium" },
+    },
+    iphone: { "Significant Locations (iPhone)": { risk: "Your iPhone quietly builds a list of places you visit regularly. Only accessible with your passcode.", riskLevel: "low" } },
+  },
+};
+
+const sectionContent = {
+  snapshot: {
+    intro: "A quick picture of where you're starting from. None of this is stored — it's just for you.",
+    questions: [
+      { id: "q1", text: "Do you share any accounts (Google, Apple, Netflix, etc.) with someone you're concerned about?" },
+      { id: "q2", text: "Does someone else have physical access to your phone or devices?" },
+      { id: "q3", text: "Do you have children or minors with you?" },
+      { id: "q4", text: "Are you using an Android device?" },
+      { id: "q5", text: "Are you on a shared phone or family plan?" },
+      { id: "q6", text: "Are you helping an older adult with their digital safety?" },
+      { id: "q7", text: "Are you concerned about intimate images being shared without your consent?" },
+    ],
+  },
+  shared: {
+    android: [
+      { name: "Google Account — review active sessions", free: true, steps: ["Go to myaccount.google.com → Security → Your devices", "Remove any devices you don't recognise"], drawbacks: null, link: "https://myaccount.google.com/security" },
+      { name: "Google Family Sharing", free: true, steps: ["Open Family Link app or families.google.com", "Check who has manager access and what's shared"], drawbacks: "Family Link gives the manager full visibility of child accounts and location. If the other parent set it up, they may retain access even after separation.", link: "https://families.google.com" },
+      { name: "Shared Google One storage", free: true, steps: ["Go to one.google.com → Members", "Leave the family group if the account owner is a concern"], drawbacks: "Leaving may remove access to storage, purchases, and subscriptions. Plan ahead.", link: "https://one.google.com" },
+    ],
+    iphone: [
+      { name: "Apple ID — review shared devices", free: true, steps: ["Settings → [Your name] → scroll to see devices", "Tap any unfamiliar device → Remove from account"], drawbacks: null, link: "https://appleid.apple.com" },
+      { name: "Find My — location sharing", free: true, steps: ["Open Find My → People tab", "Tap a contact → Stop sharing my location"], drawbacks: "The other person will be notified when you stop sharing. Plan the timing carefully.", link: null },
+      { name: "Apple Family Sharing", free: true, steps: ["Settings → [Your name] → Family Sharing", "Review purchase sharing, screen time, location"], drawbacks: "The family organiser can see purchase history and may have set up Screen Time passcodes on your device without your knowledge.", link: "https://support.apple.com/family-sharing" },
+    ],
+    commercial: [
+      { name: "1Password Families", price: "~$5/mo", desc: "Shared password manager with guest access controls. Lets you split off your own vault.", link: "https://1password.com/families" },
+      { name: "Google One (paid tier)", price: "from $3/mo", desc: "Upgrade to your own storage plan so you can leave a shared family group without losing data.", link: "https://one.google.com" },
+    ],
+  },
+  device: {
+    android: [
+      { name: "Review app permissions", free: true, steps: ["Settings → Privacy → Permission Manager", "Check Camera, Microphone, Location — revoke anything unfamiliar"], drawbacks: "Some stalkerware disguises itself as system utilities. Apps named 'System Service' or 'Phone Monitor' you didn't install should be treated as suspect.", link: null },
+      { name: "Check Google Play Protect", free: true, steps: ["Open Play Store → Profile icon → Play Protect", "Run a scan"], drawbacks: "Play Protect doesn't catch all stalkerware, especially sideloaded apps. A clean scan is reassuring but not definitive.", link: null },
+      { name: "Certo Mobile Security (Android)", free: false, price: "Free basic / ~$30 one-off", steps: ["Download Certo from Play Store", "Run a full device scan for stalkerware and spyware"], drawbacks: null, link: "https://www.certo.software" },
+    ],
+    iphone: [
+      { name: "Check active Apple ID sign-ins", free: true, steps: ["Settings → [Your name] → scroll to device list", "Any device you don't own → tap → Remove from account"], drawbacks: null, link: null },
+      { name: "Review location permissions", free: true, steps: ["Settings → Privacy & Security → Location Services", "Any app set to 'Always' → change to 'Never' or 'While Using'"], drawbacks: null, link: null },
+      { name: "Certo iPhone", free: false, price: "~$39 one-off", steps: ["Run on a Mac — connects via USB", "Scans backup for stalkerware indicators"], drawbacks: "Requires a Mac. iPhone's closed system means no app can scan directly on-device.", link: "https://www.certo.software/certo-iphone" },
+    ],
+    commercial: [
+      { name: "Lookout Security", price: "Free / $3.99/mo", desc: "Mobile security app (Android & iOS) with identity monitoring and device scanning.", link: "https://www.lookout.com" },
+      { name: "Malwarebytes for Android", price: "Free / $3.33/mo", desc: "Reputable antivirus and privacy scanner for Android.", link: "https://www.malwarebytes.com/android" },
+    ],
+  },
+  forensics: {
+    intro: "Your accounts store more than you may realise. These steps help you see — and clear — your digital trail. You can also export a copy of your data before making changes.",
+    android: [
+      { name: "Google Takeout — export your data", free: true, steps: ["Go to takeout.google.com", "Select which data to export: Gmail, Photos, Drive, Maps history, etc.", "Choose your format and delivery method — Google will email you a download link", "Download and store in a safe location only you can access"], drawbacks: "Exports can be large. Downloading on a shared device or connection could expose the file. Use a trusted private device.", link: "https://takeout.google.com" },
+      { name: "Google Location History", free: true, steps: ["Go to timeline.google.com", "Review and delete location history by day or in bulk"], drawbacks: "Deleting your history removes your record, but doesn't undo what someone with account access may have already seen.", link: "https://timeline.google.com" },
+      { name: "Google My Activity", free: true, steps: ["Go to myactivity.google.com", "Review search, YouTube, app activity — delete anything sensitive"], drawbacks: "Activity from shared or signed-in devices may appear here.", link: "https://myactivity.google.com" },
+      { name: "Photo metadata (EXIF)", free: true, steps: ["Use Scrambled Exif (Android, free) to strip location data from photos before sharing"], drawbacks: "Requires remembering to use it every time.", link: "https://play.google.com/store/apps/details?id=com.jarsilio.android.scrambledeggsif" },
+    ],
+    iphone: [
+      { name: "Request a copy of your Apple data", free: true, steps: ["Go to privacy.apple.com", "Sign in and select 'Get a copy of your data'", "Choose iCloud photos, contacts, calendars, etc.", "Apple will notify you when the export is ready to download"], drawbacks: "This may take several days. Plan ahead if you're concerned about losing access.", link: "https://privacy.apple.com" },
+      { name: "Significant Locations (iPhone)", free: true, steps: ["Settings → Privacy & Security → Location Services → System Services → Significant Locations", "Review and clear the history"], drawbacks: "If someone has your passcode, they can see this too.", link: null },
+      { name: "iCloud Photo library sharing", free: true, steps: ["Photos → Shared Albums — review who has access", "Settings → [Your name] → iCloud → Photos — check sync settings"], drawbacks: null, link: null },
+    ],
+    commercial: [
+      { name: "DeleteMe", price: "from $129/yr", desc: "Removes your personal info from data brokers and people-finder sites.", link: "https://joindeleteme.com" },
+      { name: "Privacy Bee", price: "from $197/yr", desc: "Automates opt-out requests to hundreds of data brokers.", link: "https://privacybee.com" },
+    ],
+  },
+  google: {
+    intro: "Your Google account touches almost everything — email, location, search history, photos, and more. These controls let you see exactly what's stored and who can access it.",
+    groups: [
+      { id: "location", label: "Location tracking", icon: "ti-map-pin", color: "coral", riskLevel: "high", whyItMatters: "Google can store a detailed timeline of everywhere you've been — by default kept indefinitely. If someone has access to your account, they can view this history in detail.", items: [
+        { name: "Turn off or review Location History", steps: ["Go to myaccount.google.com/data-and-privacy", "Under 'History settings', open 'Location History'", "Pause it, set auto-delete, or delete all history"], note: "Turning off Location History stops new data being saved but does not delete what's already stored.", link: "https://myaccount.google.com/data-and-privacy" },
+        { name: "Review your location timeline", steps: ["Go to timeline.google.com", "Browse by date or place", "Use 'Delete all Location History' under settings for a clean slate"], note: null, link: "https://timeline.google.com" },
+        { name: "Check which apps have location access", steps: ["Go to myaccount.google.com/permissions", "Revoke any apps with location access you don't recognise"], note: "Third-party apps authorised with your Google account can read location data even if you've paused Google's own Location History.", link: "https://myaccount.google.com/permissions" },
+      ]},
+      { id: "activity", label: "Search & activity history", icon: "ti-history", color: "amber", riskLevel: "medium", whyItMatters: "Google My Activity logs your searches, YouTube views, Maps lookups, and app usage. On a shared or compromised account, this creates a detailed picture of your daily life.", items: [
+        { name: "Review and delete My Activity", steps: ["Go to myactivity.google.com", "Delete individual items, a day's activity, or everything at once"], note: null, link: "https://myactivity.google.com" },
+        { name: "Set auto-delete for activity", steps: ["In My Activity → 'Web & App Activity' → Auto-delete", "Set to 3 months or 18 months"], note: "Auto-delete applies going forward — use manual deletion for older history.", link: "https://myaccount.google.com/data-and-privacy" },
+        { name: "Pause Web & App Activity, YouTube History", steps: ["myaccount.google.com/data-and-privacy → History settings", "Pause individually as needed"], note: null, link: "https://myaccount.google.com/data-and-privacy" },
+      ]},
+      { id: "security", label: "Account security", icon: "ti-shield-lock", color: "teal", riskLevel: "medium", whyItMatters: "The Security Checkup surfaces things that are easy to miss — old devices, forgotten app permissions, and recovery details that may no longer be under your control.", items: [
+        { name: "Run a Security Checkup", steps: ["Go to myaccount.google.com/security-checkup", "Remove any devices or apps you don't recognise"], note: null, link: "https://myaccount.google.com/security-checkup" },
+        { name: "Review recovery options", steps: ["myaccount.google.com/security → 'Ways we can verify it's you'", "Make sure the recovery phone and email are ones only you control"], note: "Recovery details are the most common way someone regains — or blocks — access to an account.", link: "https://myaccount.google.com/security" },
+        { name: "Enable 2-Step Verification", steps: ["myaccount.google.com/security → '2-Step Verification'", "Use an authenticator app (not SMS if possible)", "Save backup codes somewhere only you can access"], note: null, link: "https://myaccount.google.com/two-step-verification" },
+        { name: "Run Google's Safety Check", steps: ["Go to safety.google", "Use the guided checks for account security, privacy, and safe browsing"], note: null, link: "https://safety.google" },
+      ]},
+      { id: "sharing", label: "Shared access & connected apps", icon: "ti-plug-connected", color: "purple", riskLevel: "low", whyItMatters: "Apps authorised with Google Sign-In can read parts of your account. Old authorisations from apps you no longer use are worth reviewing.", items: [
+        { name: "Review connected apps and services", steps: ["Go to myaccount.google.com/permissions", "Remove anything you don't recognise or no longer use"], note: null, link: "https://myaccount.google.com/permissions" },
+        { name: "Check Google account sharing settings", steps: ["myaccount.google.com → Data & Privacy → 'Data from apps and services you use'"], note: null, link: "https://myaccount.google.com/data-and-privacy" },
+      ]},
+    ],
+  },
+  separation: {
+    warning: "Before you start: if you think your device is monitored, consider using a trusted friend's device or a library computer for the most sensitive steps. Some changes — like leaving a family plan — may be visible to the account holder.",
+    phases: [
+      { phase: "1. Before you act", items: ["Write down or screenshot any shared account login details you'll need to keep", "Export a copy of shared data (photos, Drive) using Google Takeout or Apple Data & Privacy before leaving shared accounts", "Note any subscriptions, purchases, or data stored in shared accounts", "Choose a safe device and network to use for these steps", "If you have children, review the 'Protecting minors' section before proceeding"] },
+      { phase: "2. Secure your primary email", items: ["Change your password to something new that only you know", "Update your recovery email and phone number to ones you control", "Enable two-factor authentication on a device only you have", "Review and remove connected apps you don't recognise"] },
+      { phase: "3. Leave shared accounts", items: ["Leave shared family plans (Google One, Apple Family Sharing)", "Change passwords on all accounts the other person had access to", "Set up your own streaming and subscription accounts", "Remove saved payment methods from any shared accounts"] },
+      { phase: "4. Lock down your device", items: ["Change your phone PIN/passcode", "Remove any device management profiles", "Review and revoke suspicious app permissions", "Sign out of shared Google or Apple accounts on your device"] },
+      { phase: "5. After separating", items: ["Monitor your accounts for unexpected login attempts", "Consider a new email address for your most sensitive accounts going forward", "Update your address in accounts if physical safety is a concern", "Connect with a DV support service if you need help with next steps"] },
+    ],
+    resources: [
+      { name: "Safety Net (NNEDV)", link: "https://www.techsafety.org" },
+      { name: "National DV Hotline — Technology Safety", link: "https://www.thehotline.org/resources/technology-safety" },
+    ],
+  },
+  minors: {
+    tabs: [
+      { id: "devices", label: "Kids' devices & accounts", items: [
+        { name: "Google Family Link", free: true, note: "Whoever set up Family Link has manager access — including location visibility and app controls. If the other parent set it up, they retain that access until removed.", action: "Review who is listed as a manager at families.google.com and remove if needed.", link: "https://families.google.com" },
+        { name: "Apple Screen Time", free: true, note: "The Screen Time passcode may have been set by someone else. If you don't know it, you won't be able to change settings without resetting the device.", action: "Settings → Screen Time → Change Screen Time Passcode. If locked out, a device reset may be required.", link: null },
+        { name: "Check child's device for unknown accounts", free: true, note: "On Android: Settings → Accounts. On iPhone: Settings → Mail/Contacts/Calendars. Remove accounts you didn't set up.", link: null },
+      ]},
+      { id: "custody", label: "Co-parenting & custody safety", items: [
+        { name: "OurFamilyWizard", free: false, price: "~$99–$199/yr per parent", note: "A dedicated co-parenting platform with a legally admissible message log.", link: "https://www.ourfamilywizard.com" },
+        { name: "TalkingParents", free: false, price: "Free basic / $9.99/mo", note: "Keeps all communication in one documented, court-admissible place.", link: "https://www.talkingparents.com" },
+        { name: "Document everything (free)", free: true, note: "Use your phone's notes app or a Google Doc to log incidents with dates and details.", link: null },
+      ]},
+    ],
+  },
+  elderly: {
+    intro: "Older adults can be specifically targeted through digital channels — by scammers, and sometimes by people close to them.",
+    tabs: [
+      { id: "awareness", label: "Common risks", items: [
+        { name: "Account takeover by family members", why: "In elder abuse cases, a trusted person may gain access to an older adult's accounts, change recovery details, and lock them out. This can happen gradually and may look like 'helping' at first.", riskLevel: "high", desc: "Signs: unexpected password changes, unfamiliar devices in account sign-ins, being asked to hand over login details 'for safekeeping'.", steps: ["Check myaccount.google.com/security for devices and recovery details you didn't add"], link: null },
+        { name: "Scam calls and phishing", why: "Older adults are disproportionately targeted by phone and email scams.", riskLevel: "medium", desc: "Legitimate organisations will never ask for passwords, gift card payments, or remote access over the phone.", steps: ["If in doubt, hang up and call back using a number from the official website"], link: null },
+        { name: "Remote access tools misused", why: "Apps like TeamViewer or AnyDesk are legitimate tools but are frequently misused in scams.", riskLevel: "high", desc: null, steps: ["Search for 'TeamViewer', 'AnyDesk', 'Splashtop' on the device", "If found and not self-installed, remove immediately"], link: null },
+      ], resources: [
+        { name: "AARP Fraud Watch Network", link: "https://www.aarp.org/money/scams-fraud" },
+        { name: "National Elder Fraud Hotline (US)", link: "https://ovc.ojp.gov/program/stop-elder-fraud/providing-help-restoring-hope" },
+      ]},
+      { id: "setup", label: "Protective setup", items: [
+        { name: "Set a trusted contact independent of concern", desc: "Designate a trusted person — ideally independent of any family member you're concerned about.", steps: ["Write down main account recovery contacts and store somewhere safe", "Consider nominating a trusted friend, advocate, or legal representative"], link: null },
+        { name: "Enable Google account recovery options you control", steps: ["myaccount.google.com/security → 'Ways we can verify it's you'", "Ensure the recovery phone and email are directly accessible to you"], link: "https://myaccount.google.com/security" },
+        { name: "Set up 2-Step Verification with a simple method", free: true, desc: "A physical security key or printed backup codes may be simpler than an authenticator app for some users.", steps: ["myaccount.google.com/two-step-verification", "Consider a backup code printout kept in a secure private location"], link: "https://myaccount.google.com/two-step-verification" },
+      ]},
+      { id: "worker", label: "For advocates & carers", items: [
+        { name: "Approach with consent and in their presence", desc: "Any changes to an older adult's accounts should be made with their full understanding and consent, in their presence.", link: null },
+        { name: "Document concerns carefully", desc: "Log specific incidents with dates and details. Avoid vague notes — specifics matter legally.", steps: ["Record: what happened, when, who was involved, and what the older adult said"], link: null },
+        { name: "Escalation resources", desc: "If you believe an older adult is being financially abused through digital means:", steps: ["Contact Adult Protective Services in your state", "Report financial fraud to the FTC at reportfraud.ftc.gov", "National Elder Fraud Hotline: 1-833-FRAUD-11"], link: "https://reportfraud.ftc.gov" },
+      ]},
+    ],
+  },
+  imagebased: {
+    intro: "If intimate images of you have been shared or threatened to be shared without your consent, you are not alone and there are clear steps you can take. This is sometimes called 'revenge porn' or non-consensual intimate image (NCII) abuse. Resources are organised by country where relevant.\n\n⚠ For advocates and responders: all reporting and image review steps must be carried out on the affected person's own device and account — never on yours. Accessing or transmitting intimate images of another person on your own device, even with intent to help, may constitute possession of offensive material under applicable law. Guide the person through the steps; do not perform them on their behalf.",
+    tabs: [
+      { id: "immediate", label: "First steps", items: [
+        { name: "Do not delete evidence yet", jurisdiction: ["Global"], desc: "Before taking any removal action, document what you can. Screenshot posts or messages with timestamps and URLs visible.", note: "Keep a private copy of evidence in a secure location only you can access.", link: null },
+        { name: "Report to the platform directly", jurisdiction: ["Global"], desc: "All major platforms have processes for reporting non-consensual intimate images.", steps: ["Go to the platform's Help or Safety Centre", "Search for 'non-consensual intimate images' or 'intimate image abuse'", "Submit the report with URLs and any context you have"], note: "Platform response times vary. Follow up if you don't hear back within 48 hours.",
+          platformLinks: [
+            { name: "Instagram", url: "https://help.instagram.com/contact/606967319425038" },
+            { name: "Facebook", url: "https://www.facebook.com/help/572581646065915" },
+            { name: "X/Twitter", url: "https://help.twitter.com/forms/private_information" },
+            { name: "Reddit", url: "https://www.reddit.com/report" },
+            { name: "TikTok", url: "https://www.tiktok.com/legal/report/privacy" },
+            { name: "Google", url: "https://support.google.com/websearch/troubleshooter/9755480" },
+            { name: "Snapchat", url: "https://support.snapchat.com/en-US/i-need-help" },
+          ]
+        },
+        { name: "StopNCII — Hash-matching tool", jurisdiction: ["Global"], desc: "StopNCII creates a digital fingerprint (hash) of an image without uploading the image itself. Participating platforms use the hash to detect and block the image.", steps: ["Go to stopncii.org on the affected person's own device", "Create a case and generate hashes from their device — images are never uploaded"], note: "Advocates: this must be done on the affected person's own device and account. Do not transfer images to your device.", link: "https://stopncii.org", linkLabel: "Go to StopNCII" },
+        { name: "NCMEC — CyberTipline", jurisdiction: ["US"], desc: "If the images involve a minor, this is the primary reporting channel in the US. NCMEC forwards reports to law enforcement and platforms.", steps: ["Go to missingkids.org/gethelpnow/cybertipline", "Submit a report"], link: "https://www.missingkids.org/gethelpnow/cybertipline", linkLabel: "Go to CyberTipline" },
+      ]},
+      { id: "us", label: "US resources", items: [
+        { name: "Cyber Civil Rights Initiative (CCRI)", jurisdiction: ["US"], desc: "CCRI provides a crisis helpline, legal resources, and direct support for NCII victims.", steps: ["Crisis helpline: 844-878-CCRI (2274)", "ccriadvocacy.org for legal referrals and platform guides"], link: "https://cybercivilrights.org" },
+        { name: "Google — Remove intimate images", jurisdiction: ["US", "Global"], desc: "Google's dedicated tool to request removal of non-consensual intimate images from Search results.", steps: ["Submit a removal request — Google will also prevent the content reappearing"], link: "https://support.google.com/websearch/troubleshooter/9755480", linkLabel: "Google removal tool" },
+        { name: "FBI Internet Crime Complaint Center (IC3)", jurisdiction: ["US"], desc: "If the sharing involves extortion (sextortion), this is a federal crime. Report to IC3.", steps: ["Go to ic3.gov and file a complaint — include all evidence"], link: "https://www.ic3.gov" },
+        { name: "State laws on image-based abuse", jurisdiction: ["US"], desc: "Most US states have specific laws criminalising non-consensual pornography. Laws vary by state.", link: "https://cybercivilrights.org/legal-options/state-laws", linkLabel: "View state laws (CCRI)" },
+      ]},
+      { id: "au", label: "Australia resources", items: [
+        { name: "eSafety Commissioner — Image-based abuse", jurisdiction: ["AU"], desc: "Free government service. You can report intimate images shared without consent and request removal. eSafety can contact platforms and send formal notices to perpetrators.", steps: ["Go to esafety.gov.au/image-based-abuse", "Submit a complaint online"], link: "https://www.esafety.gov.au/image-based-abuse" },
+        { name: "1800RESPECT", jurisdiction: ["AU"], desc: "National sexual assault and domestic violence counselling. Available 24/7, including for technology-facilitated abuse.", steps: ["Call 1800 737 732 or visit 1800respect.org.au"], link: "https://www.1800respect.org.au" },
+        { name: "Criminal law in Australia", jurisdiction: ["AU"], desc: "All Australian states and territories now have specific offences for sharing intimate images without consent.", steps: ["Contact your state or territory police to make a formal report", "Legal Aid in your state can advise — this is a free service"], link: "https://www.esafety.gov.au/image-based-abuse/legal-options" },
+      ]},
+    ],
+  },
+  hygiene: {
+    intro: "Small habits that make a real difference — for everyone, regardless of their situation.",
+    categories: [
+      { name: "Compromised password check", disclaimer: false, note: "Check whether your email address or passwords have appeared in a known data breach. This is a good starting point before changing passwords.", items: [
+        { name: "Have I Been Pwned", free: true, desc: "Enter your email address to see if it has appeared in a known data breach. No account required.", link: "https://haveibeenpwned.com" },
+        { name: "Firefox Monitor", free: true, desc: "Mozilla's breach alert service, powered by Have I Been Pwned. Also sends alerts if your email appears in future breaches.", link: "https://monitor.firefox.com" },
+        { name: "Google Password Manager — checkup", free: true, desc: "If you use Chrome or Android, Google can check your saved passwords against known breaches automatically.", steps: ["Go to passwords.google.com → Password Checkup"], link: "https://passwords.google.com" },
+      ]},
+      { name: "Passwords", disclaimer: true, items: [
+        { name: "Bitwarden", free: true, desc: "Password manager. Free tier covers all core features. Open source and independently audited.", link: "https://bitwarden.com" },
+        { name: "Proton Pass", free: true, desc: "Free, end-to-end encrypted. Strong privacy focus.", link: "https://proton.me/pass" },
+        { name: "1Password", free: false, price: "$3/mo", desc: "Polished, widely trusted. Good for families. Paid only.", link: "https://1password.com" },
+      ]},
+      { name: "Two-factor authentication", disclaimer: true, items: [
+        { name: "Aegis (Android)", free: true, desc: "Open source 2FA app for Android with locally encrypted backup.", link: "https://getaegis.app" },
+        { name: "Raivo (iPhone)", free: true, desc: "Open source 2FA app for iPhone with encrypted iCloud backup.", link: "https://raivo-otp.com" },
+        { name: "YubiKey hardware key", free: false, price: "~$45–$70", desc: "Physical 2FA key — the most phishing-resistant option.", link: "https://www.yubico.com" },
+      ]},
+      {
+        name: "Private browsing & search", disclaimer: true,
+        note: "Incognito or private browsing mode stops your browser saving history on your device — but it does not hide your activity from your internet provider, employer, school network, or the websites you visit. On a shared computer, incognito mode also does not prevent someone else on the same device from seeing what sites are open in other tabs, or from checking router logs. If you are using a shared or public computer, close all browser windows fully when you're done, and avoid saving any passwords.",
+        workerNote: "In lower-income households, computers and devices are often shared. When working with clients, ask whether the device they're using is shared before suggesting they log into sensitive accounts or save passwords. A library computer or a trusted friend's device may be safer for sensitive steps.",
+        items: [
+          { name: "Firefox", free: true, desc: "Open source browser with strong privacy defaults.", link: "https://www.mozilla.org/firefox" },
+          { name: "Brave", free: true, desc: "Built-in ad and tracker blocking.", link: "https://brave.com" },
+          { name: "DuckDuckGo", free: true, desc: "Search engine that doesn't track you. Also has a mobile browser app.", link: "https://duckduckgo.com" },
+          { name: "Mullvad Browser", free: true, desc: "Developed with the Tor Project. Strong browser fingerprinting resistance.", note: "Browser fingerprinting is a technique websites use to identify you based on your device's unique combination of settings — screen size, fonts, browser version — even without cookies, and even in incognito mode. Mullvad Browser makes many devices look identical to reduce this.", link: "https://mullvad.net/browser" },
+        ]
+      },
+      {
+        name: "VPNs", disclaimer: true,
+        note: "A VPN hides your internet traffic from your internet provider and anyone monitoring your network (e.g. on shared wifi). It does not protect against someone who has access to your device or accounts. For most situations covered in this guide — shared accounts, stalkerware, account takeover — a VPN won't address the actual threat. However, if you are concerned about network-level surveillance (e.g. monitoring on a shared home router), a VPN may be useful.",
+        items: [
+          { name: "Mullvad VPN", free: false, price: "€5/mo", desc: "Strong privacy stance. No account required — pay anonymously. Does not log user activity.", link: "https://mullvad.net" },
+          { name: "Proton VPN", free: true, desc: "Free tier available with no data limits. Open source, audited. Based in Switzerland.", link: "https://protonvpn.com" },
+        ]
+      },
+    ],
+  },
+};
+
+function renderSection(id, onNavigate) {
+  const d = sectionContent[id];
+  if (id === "plan") return <SectionPlan onNavigate={onNavigate} />;
+  if (id === "glossary") return <SectionGlossary />;
+  if (!d) return null;
+  if (id === "snapshot") return <SectionSnapshot data={d} />;
+  if (id === "shared") return <SectionWithDeviceTabs data={d} riskMap={riskMap.shared} />;
+  if (id === "device") return <SectionWithDeviceTabs data={d} riskMap={riskMap.device} />;
+  if (id === "forensics") return <SectionWithDeviceTabs data={d} riskMap={riskMap.forensics} />;
+  if (id === "google") return <SectionGoogle data={d} />;
+  if (id === "separation") return <SectionSeparation data={d} />;
+  if (id === "minors") return <SectionMinors data={d} />;
+  if (id === "elderly") return <SectionElderly data={d} />;
+  if (id === "imagebased") return <SectionImageBased data={d} />;
+  if (id === "hygiene") return <SectionHygiene data={d} />;
+}
+
+// ── Role screens ───────────────────────────────────────────────────────
+function RoleSelect({ onSelect }) {
+  return (
+    <div style={{ padding: "2.5rem 1rem", maxWidth: 600, margin: "0 auto" }}>
+      <div style={{ marginBottom: 8, fontSize: 12, fontWeight: 500, color: "var(--color-text-tertiary)", textTransform: "uppercase", letterSpacing: 0.8 }}>Digital Safety Companion</div>
+      <h1 style={{ fontSize: 24, fontWeight: 500, margin: "0 0 8px", lineHeight: 1.3 }}>Welcome. Who are you here for?</h1>
+      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", marginBottom: 28, lineHeight: 1.7 }}>This helps us show you the right starting point. Nothing you share here is stored.</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {[
+          { role: "self", icon: "ti-user", color: COLORS.teal, title: "I'm looking after my own safety", desc: "Review or improve your own digital privacy — whether you're in a difficult situation or just want better habits." },
+          { role: "worker", icon: "ti-building-community", color: COLORS.purple, title: "I'm a frontline worker or advocate", desc: "You work in a shelter, DV service, or support role and want to help clients improve their digital safety." },
+          { role: "both", icon: "ti-users", color: COLORS.blue, title: "Both — I support others and want to learn myself", desc: "You're in a support role and also want to apply this to your own digital life." },
+        ].map(({ role, icon, color, title, desc }) => (
+          <div key={role} onClick={() => onSelect(role)} style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 16px", borderRadius: 12, cursor: "pointer", border: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-primary)" }}
+            onMouseEnter={e => e.currentTarget.style.borderColor = color.border}
+            onMouseLeave={e => e.currentTarget.style.borderColor = "var(--color-border-tertiary)"}
+          >
+            <div style={{ width: 38, height: 38, borderRadius: 10, background: color.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <i className={`ti ${icon}`} style={{ fontSize: 19, color: color.text }} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 500, fontSize: 15, marginBottom: 2 }}>{title}</div>
+              <div style={{ fontSize: 13, color: "var(--color-text-secondary)", lineHeight: 1.5 }}>{desc}</div>
+            </div>
+            <i className="ti ti-arrow-right" style={{ fontSize: 16, color: "var(--color-text-tertiary)", alignSelf: "center" }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WorkerLanding({ onContinue }) {
+  return (
+    <div style={{ padding: "2rem 1rem", maxWidth: 620, margin: "0 auto" }}>
+      <div style={{ padding: "14px 16px", background: "#EEEDFE", borderRadius: 10, marginBottom: 20, borderLeft: "3px solid #7F77DD" }}>
+        <div style={{ fontWeight: 500, color: "#3C3489", marginBottom: 4, fontSize: 15 }}>For frontline workers and advocates</div>
+        <p style={{ fontSize: 13, color: "#534AB7", lineHeight: 1.6, margin: 0 }}>This tool is designed to be walked through alongside a client, or used to familiarise yourself before a session.</p>
+      </div>
+      {[
+        { icon: "ti-eye", text: "Start with the Digital Snapshot or Week-by-week plan before suggesting changes." },
+        { icon: "ti-alert-triangle", text: "Avoid making changes mid-session without the client's understanding — some actions are visible to the other party." },
+        { icon: "ti-device-mobile", text: "Ask what device they're using before you begin — Android and iPhone steps differ throughout." },
+        { icon: "ti-camera-off", text: "For image-based abuse: all reporting steps must be carried out on the client's own device and account, never yours. See the Image-based abuse section for details." },
+        { icon: "ti-laptop", text: "Ask whether the client is using a shared device before suggesting they log into sensitive accounts or save passwords." },
+      ].map((item, i) => (
+        <div key={i} style={{ display: "flex", gap: 10, marginBottom: 8, padding: "10px 12px", background: "var(--color-background-secondary)", borderRadius: 8, border: "0.5px solid var(--color-border-tertiary)" }}>
+          <i className={`ti ${item.icon}`} style={{ fontSize: 17, color: "#534AB7", marginTop: 1, flexShrink: 0 }} />
+          <span style={{ fontSize: 13, color: "var(--color-text-secondary)", lineHeight: 1.5 }}>{item.text}</span>
+        </div>
+      ))}
+      <div style={{ marginTop: 16, marginBottom: 20, padding: "12px 14px", background: "#E1F5EE", borderRadius: 10 }}>
+        <div style={{ fontWeight: 500, color: "#0F6E56", marginBottom: 6, fontSize: 14 }}>Specialist resources</div>
+        {[{ name: "Safety Net — NNEDV", link: "https://www.techsafety.org" }, { name: "National DV Hotline — Tech Safety", link: "https://www.thehotline.org/resources/technology-safety" }, { name: "Coalition Against Stalkerware", link: "https://stopstalkerware.org" }, { name: "AARP Fraud Watch Network", link: "https://www.aarp.org/money/scams-fraud" }, { name: "StopNCII", link: "https://stopncii.org" }].map((r, i) => (
+          <a key={i} href={r.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", fontSize: 13, color: "#0F6E56", marginBottom: 4 }}>{r.name} <i className="ti ti-external-link" style={{ fontSize: 12 }} /></a>
+        ))}
+      </div>
+      <button onClick={onContinue} style={{ padding: "11px 22px", borderRadius: 10, background: "#534AB7", color: "#fff", border: "none", cursor: "pointer", fontSize: 15, fontWeight: 500 }}>
+        <i className="ti ti-layout-dashboard" style={{ marginRight: 8 }} />Go to the full tool
+      </button>
+    </div>
+  );
+}
+
+// ── Main app ───────────────────────────────────────────────────────────
+function AppInner() {
+  const [role, setRole] = useState(null);
+  const [view, setView] = useState("role");
+  const [activeSection, setActiveSection] = useState(null);
+  const [wizardStep, setWizardStep] = useState(0);
+  const [showSettings, setShowSettings] = useState(false);
+
+  const goToSection = id => { setActiveSection(id); setView("section"); };
+  const goToDashboard = () => setView("dashboard");
+
+  const SettingsBtn = () => (
+    <button onClick={() => setShowSettings(true)} style={{ position: "fixed", bottom: 20, right: 20, width: 44, height: 44, borderRadius: "50%", background: "var(--color-background-secondary)", border: "0.5px solid var(--color-border-secondary)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 2px 8px rgba(0,0,0,0.12)", zIndex: 100 }}>
+      <i className="ti ti-settings" style={{ fontSize: 20, color: "var(--color-text-secondary)" }} />
+    </button>
+  );
+
+  if (view === "role") return <><RoleSelect onSelect={r => { setRole(r); setView(r === "worker" ? "worker_landing" : "home"); }} /><SettingsBtn /></>;
+  if (view === "worker_landing") return <><WorkerLanding onContinue={() => setView("home")} /><SettingsBtn /></>;
+
+  if (view === "home") return (
+    <>
+      <div style={{ padding: "2rem 1rem", maxWidth: 660, margin: "0 auto" }}>
+        <div style={{ marginBottom: 6, fontSize: 12, fontWeight: 500, color: "var(--color-text-tertiary)", textTransform: "uppercase", letterSpacing: 0.8 }}>Digital Safety Companion</div>
+        <h1 style={{ fontSize: 26, fontWeight: 500, margin: "0 0 8px", lineHeight: 1.2 }}>Your digital life, in your hands.</h1>
+        <p style={{ fontSize: 15, color: "var(--color-text-secondary)", marginBottom: 28, lineHeight: 1.7 }}>
+          {role === "worker" ? "A practical guide you can use with clients or explore yourself." : "A calm, practical guide to reviewing and improving your online safety."} Nothing you do here is stored or shared.
+        </p>
+        <div style={{ display: "flex", gap: 10, marginBottom: 32, flexWrap: "wrap" }}>
+          <button onClick={() => { setWizardStep(0); setView("wizard"); }} style={{ padding: "11px 22px", borderRadius: 10, background: "#1D9E75", color: "#fff", border: "none", cursor: "pointer", fontSize: 15, fontWeight: 500 }}>
+            <i className="ti ti-route" style={{ marginRight: 8 }} />Start guided walkthrough
+          </button>
+          <button onClick={() => setView("dashboard")} style={{ padding: "11px 22px", borderRadius: 10, background: "var(--color-background-secondary)", color: "var(--color-text-primary)", border: "0.5px solid var(--color-border-secondary)", cursor: "pointer", fontSize: 15, fontWeight: 500 }}>
+            <i className="ti ti-layout-dashboard" style={{ marginRight: 8 }} />Go to dashboard
+          </button>
+        </div>
+        <div style={{ padding: "10px 14px", background: "#EEEDFE", borderRadius: 10, fontSize: 13, color: "#3C3489" }}>
+          <i className="ti ti-shield" style={{ marginRight: 8 }} />
+          <strong>Need help now?</strong> {" "}
+          <a href="https://www.thehotline.org" target="_blank" rel="noopener noreferrer" style={{ color: "#534AB7" }}>National DV Hotline</a> ·{" "}
+          <a href="https://www.techsafety.org" target="_blank" rel="noopener noreferrer" style={{ color: "#534AB7" }}>Safety Net</a> ·{" "}
+          <a href="https://www.esafety.gov.au" target="_blank" rel="noopener noreferrer" style={{ color: "#534AB7" }}>eSafety (AU)</a>
+        </div>
+      </div>
+      <SettingsBtn />
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+    </>
+  );
+
+  if (view === "wizard") {
+    const id = wizardOrder[wizardStep];
+    const sec = sections.find(s => s.id === id);
+    const c = COLORS[sec.color];
+    return (
+      <>
+        <div style={{ padding: "1.5rem 1rem", maxWidth: 660, margin: "0 auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+            <button onClick={() => wizardStep > 0 ? setWizardStep(s => s - 1) : setView("home")} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", padding: 0 }}>
+              <i className="ti ti-arrow-left" style={{ fontSize: 20 }} />
+            </button>
+            <span style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Step {wizardStep + 1} of {wizardOrder.length}</span>
+            <div style={{ flex: 1, height: 4, background: "var(--color-background-secondary)", borderRadius: 4 }}>
+              <div style={{ width: `${((wizardStep + 1) / wizardOrder.length) * 100}%`, height: "100%", background: "#1D9E75", borderRadius: 4, transition: "width 0.3s" }} />
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+            <div style={{ width: 38, height: 38, borderRadius: 10, background: c.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <i className={`ti ${sec.icon}`} style={{ fontSize: 19, color: c.text }} />
+            </div>
+            <h2 style={{ fontSize: 19, fontWeight: 500, margin: 0 }}>{sec.label}</h2>
+          </div>
+          <p style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 20 }}>{sec.desc}</p>
+          {renderSection(id, goToSection)}
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28, paddingTop: 14, borderTop: "0.5px solid var(--color-border-tertiary)" }}>
+            <button onClick={() => wizardStep > 0 ? setWizardStep(s => s - 1) : setView("home")} style={{ padding: "9px 18px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-secondary)", cursor: "pointer", fontSize: 14 }}>
+              <i className="ti ti-arrow-left" style={{ marginRight: 6 }} />{wizardStep > 0 ? "Previous" : "Home"}
+            </button>
+            <button onClick={() => setView("dashboard")} style={{ padding: "9px 14px", borderRadius: 8, border: "0.5px solid var(--color-border-secondary)", background: "none", cursor: "pointer", fontSize: 13, color: "var(--color-text-secondary)" }}>
+              <i className="ti ti-layout-dashboard" style={{ marginRight: 5 }} />All
+            </button>
+            {wizardStep < wizardOrder.length - 1 ? (
+              <button onClick={() => setWizardStep(s => s + 1)} style={{ padding: "9px 18px", borderRadius: 8, background: "#1D9E75", color: "#fff", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 500 }}>
+                Next <i className="ti ti-arrow-right" style={{ marginLeft: 6 }} />
+              </button>
+            ) : (
+              <button onClick={() => setView("dashboard")} style={{ padding: "9px 18px", borderRadius: 8, background: "#1D9E75", color: "#fff", border: "none", cursor: "pointer", fontSize: 14, fontWeight: 500 }}>
+                Dashboard <i className="ti ti-layout-dashboard" style={{ marginLeft: 6 }} />
+              </button>
+            )}
+          </div>
+        </div>
+        <SettingsBtn />
+        {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+      </>
+    );
+  }
+
+  if (view === "dashboard") return (
+    <>
+      <div style={{ padding: "1.5rem 1rem", maxWidth: 660, margin: "0 auto" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+          <button onClick={() => setView("home")} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", padding: 0 }}>
+            <i className="ti ti-arrow-left" style={{ fontSize: 20 }} />
+          </button>
+          <span style={{ fontSize: 18, fontWeight: 500 }}>Dashboard</span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+          {sections.map(sec => {
+            const c = COLORS[sec.color];
+            return (
+              <div key={sec.id} onClick={() => goToSection(sec.id)} style={{ padding: "14px 12px", borderRadius: 12, cursor: "pointer", background: "var(--color-background-primary)", border: "0.5px solid var(--color-border-tertiary)" }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = c.border}
+                onMouseLeave={e => e.currentTarget.style.borderColor = "var(--color-border-tertiary)"}
+              >
+                <div style={{ width: 38, height: 38, borderRadius: 9, background: c.bg, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 9 }}>
+                  <i className={`ti ${sec.icon}`} style={{ fontSize: 19, color: c.text }} />
+                </div>
+                <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 3 }}>{sec.label}</div>
+                <div style={{ fontSize: 11, color: "var(--color-text-secondary)", lineHeight: 1.4 }}>{sec.desc}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <SettingsBtn />
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+    </>
+  );
+
+  if (view === "section") {
+    const sec = sections.find(s => s.id === activeSection);
+    const c = COLORS[sec.color];
+    return (
+      <>
+        <div style={{ padding: "1.5rem 1rem", maxWidth: 660, margin: "0 auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+            <button onClick={goToDashboard} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", padding: 0 }}>
+              <i className="ti ti-arrow-left" style={{ fontSize: 20 }} />
+            </button>
+            <div style={{ width: 34, height: 34, borderRadius: 8, background: c.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <i className={`ti ${sec.icon}`} style={{ fontSize: 17, color: c.text }} />
+            </div>
+            <h2 style={{ fontSize: 17, fontWeight: 500, margin: 0 }}>{sec.label}</h2>
+          </div>
+          {renderSection(activeSection, goToSection)}
+          <SectionNav currentId={activeSection} onBack={goToDashboard} onSelect={goToSection} />
+        </div>
+        <SettingsBtn />
+        {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+      </>
+    );
+  }
+}
+
+function App() {
+  return (
+    <ThemeProvider>
+      <AppInner />
+    </ThemeProvider>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(
+  React.createElement(App)
+);
+
+  </script>
+</body>
+</html>

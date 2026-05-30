@@ -14,17 +14,17 @@
 *.log
 npm-debug.log*
 
-# If you ever add a build step locally
+# If you ever experiment with a build step locally
 node_modules/
 dist/
 build/
 .cache/
 
-# Environment files
+# Environment files — just in case
 .env
 .env.local
 .env.*
 
-# Windows
+# OS
 Thumbs.db
 Desktop.ini
